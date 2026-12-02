@@ -43,6 +43,27 @@ enum HifzProgramManager {
                 in: context, now: now, calendar: calendar)
         }
 
+        // An earlier day's lesson that wasn't finished is carried over: it becomes
+        // today's lesson again instead of being skipped. (Before, its rows stayed
+        // "in progress" forever — never memorized, never offered again.)
+        let carried = carriedOverSabaq(state: state, existing: existing, now: now, calendar: calendar)
+        if !carried.isEmpty {
+            state.sabaqAssignedOn = today
+            state.sabaqKeys = carried.map(\.key)
+            state.sabaqConfirmedKeys = []
+            return carried
+        }
+
+        // Only what was really learned stays in the ḥifẓ: lesson rows that were never
+        // confirmed and belong to no current lesson are dropped, so their ayahs are
+        // offered again rather than counted as in progress.
+        let current = Set(state.sabaqKeys)
+        var existing = existing
+        for row in existing where row.phase == .sabaq && !row.isMemorized && !current.contains(row.key) {
+            context.delete(row)
+        }
+        existing.removeAll { $0.isDeleted || ($0.phase == .sabaq && !$0.isMemorized && !current.contains($0.key)) }
+
         let picked = sabaqPortionAtoms(
             existing: existing, manuallyMemorizedKeys: manuallyMemorizedKeys,
             settings: settings, recentAccuracy: recentAccuracy, fromEnd: fromEnd
@@ -66,6 +87,40 @@ enum HifzProgramManager {
         state.sabaqKeys = rows.map(\.key)
         state.sabaqConfirmedKeys = []
         return rows
+    }
+
+    /// The unfinished part of a lesson assigned on an *earlier* day — the ayahs of it
+    /// not yet memorized, in lesson order. Empty when that lesson was finished, or
+    /// when the current lesson is today's.
+    static func carriedOverSabaq(
+        state: HifzProgramState,
+        existing: [HifzAyah],
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) -> [HifzAyah] {
+        guard let assigned = state.sabaqAssignedOn,
+              !calendar.isDate(assigned, inSameDayAs: now) else { return [] }
+        return state.sabaqKeys.compactMap { key in
+            existing.first { $0.key == key && !$0.isDeleted && !$0.isMemorized }
+        }
+    }
+
+    /// Ends today's lesson early, keeping only what was really learned: `learned`
+    /// is confirmed memorized, and the ayahs not reached (`rest`) leave the ḥifẓ
+    /// again — their rows carry no history — so the next lesson starts with them.
+    /// Today's Sabaq then counts as done.
+    static func finishSabaqEarly(
+        learned: [HifzAyah],
+        rest: [HifzAyah],
+        state: HifzProgramState,
+        in context: ModelContext,
+        now: Date = .now
+    ) {
+        for a in learned { confirmFlawless(a, state: state, in: context, now: now) }
+        let dropped = Set(rest.filter { !$0.isMemorized }.map(\.key))
+        for row in rest where dropped.contains(row.key) && !row.isDeleted { context.delete(row) }
+        state.sabaqKeys.removeAll { dropped.contains($0) }
+        UserDefaults.standard.removeObject(forKey: HifzProgram.sabaqDrillLessonKey)
     }
 
     /// Clears today's Sabaq assignment, deleting its not-yet-memorized rows: they

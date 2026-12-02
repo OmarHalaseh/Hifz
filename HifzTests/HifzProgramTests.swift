@@ -307,7 +307,33 @@ final class HifzProgramTests: XCTestCase {
 
     // MARK: - Revision passages
 
-    /// The passage size is the user's choice; unset falls back to half a page.
+    /// An ayah counts as learned only once the step connecting it is done — its
+    /// solo step alone isn't enough — and learning is always a prefix.
+    func testLearnedAyahCountNeedsTheConnectingStep() {
+        // Steps for 3 short ayahs: [0], [1], [0…1], [2], [0…2]
+        let steps = HifzProgram.drillSteps(costs: [1, 1, 1])
+        XCTAssertEqual(HifzProgram.learnedAyahCount(steps: steps, completed: 0), 0)
+        XCTAssertEqual(HifzProgram.learnedAyahCount(steps: steps, completed: 1), 1)
+        XCTAssertEqual(HifzProgram.learnedAyahCount(steps: steps, completed: 2), 1, "ayah 2 drilled but not yet connected")
+        XCTAssertEqual(HifzProgram.learnedAyahCount(steps: steps, completed: 3), 2)
+        XCTAssertEqual(HifzProgram.learnedAyahCount(steps: steps, completed: 5), 3)
+        // With a closing whole-lesson step, the last ayah is learned at its own recap.
+        let long = HifzProgram.drillSteps(costs: [3, 3, 3])   // […, [1…2], [0…2]]
+        XCTAssertEqual(HifzProgram.learnedAyahCount(steps: long, completed: long.count - 1), 3)
+    }
+
+    /// Ayah by ayah (the default) keeps every ayah its own step, in order.
+    func testAyahByAyahRevisionIsOneStepPerAyahInOrder() {
+        let rows = [ayah(surah: 2, ayah: 1, page: 2, daysAgo: 20, now: now),
+                    ayah(surah: 2, ayah: 2, page: 2, daysAgo: 20, now: now),
+                    ayah(surah: 3, ayah: 1, page: 50, daysAgo: 20, now: now)]
+        let steps = HifzProgram.passages(rows, maxLines: HifzProgram.revisionPassageLines,
+                                         lineCost: { _, _ in 0.3 })
+        XCTAssertEqual(steps.map { $0.map(\.key) }, [["2:1"], ["2:2"], ["3:1"]])
+        XCTAssertEqual(HifzProgram.revisionPassageLines, Double(HifzProgram.ayahByAyahLines))
+    }
+
+    /// The passage size is the user's choice; unset falls back to ayah by ayah.
     func testStoredPassageLinesFallsBackToDefault() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "passage-lines-test"))
         defaults.removePersistentDomain(forName: "passage-lines-test")
@@ -317,7 +343,7 @@ final class HifzProgramTests: XCTestCase {
         defaults.removePersistentDomain(forName: "passage-lines-test")
     }
 
-    /// Revision is recited as connected stretches of a surah, never ayah by ayah:
+    /// In passage mode revision is recited as connected stretches of a surah:
     /// consecutive ayahs join, a gap or a new surah starts a new passage.
     func testPassagesJoinConsecutiveAyahsAndBreakAtGapsAndSurahs() {
         let rows = [ayah(surah: 2, ayah: 1, page: 2, daysAgo: 20, now: now),

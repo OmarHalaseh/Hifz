@@ -6,7 +6,8 @@ import Foundation
 /// state.
 ///
 /// Daily Manzil is picked in **revision blocks** rather than raw pages: a short
-/// surah (≤ two pages) is one block and always revised whole, while a long surah
+/// surah (≤ five pages) is one block and always revised whole from its first
+/// ayah — never started mid-surah — while a long surah
 /// is split into page-sized parts so Al-Baqara is spread over many days.
 ///
 /// Manzil enforces a **hard 30-day cap**:
@@ -153,10 +154,11 @@ enum HifzPageScheduler {
 
     // MARK: - Revision blocks (surah-aware Manzil units)
 
-    /// A surah whose memorized part fits in this many printed lines (two pages) is
-    /// revised in one sitting. Splitting it — as pure page scheduling does when a
-    /// short surah straddles a page break — leaves you reciting half a surah.
-    static let wholeSurahMaxLines = 2.0 * Double(MushafUnitKind.page.baseLines)
+    /// A surah whose memorized part fits in this many printed lines (five pages) is
+    /// revised in one sitting, starting at its first ayah. Splitting it — as pure
+    /// page scheduling does when a surah straddles a page break — starts the
+    /// revision in the middle of the surah.
+    static let wholeSurahMaxLines = 5.0 * Double(MushafUnitKind.page.baseLines)
 
     /// A page-part of a long surah shorter than this is folded into its neighbour,
     /// so a surah that ends three lines into a page doesn't become a separate,

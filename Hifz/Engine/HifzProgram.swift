@@ -209,18 +209,41 @@ enum HifzProgram {
         return steps
     }
 
+    /// How many of a lesson's ayahs — always a prefix — are really learned once the
+    /// first `completed` drill steps are done.
+    ///
+    /// An ayah counts as learned when the step that *connects* it is finished: its
+    /// own repetition for the first ayah, the recap joining it to the ayahs before
+    /// it for every later one. Merely having seen an ayah's solo step isn't enough,
+    /// and the closing whole-lesson recital isn't required for a partial stop —
+    /// it is what finishing the full lesson asks for.
+    static func learnedAyahCount(steps: [ClosedRange<Int>], completed: Int) -> Int {
+        var learned = 0
+        while true {
+            let i = learned
+            guard let connect = steps.firstIndex(where: {
+                $0.upperBound == i && (i == 0 || $0.count > 1)
+            }), connect < completed else { return learned }
+            learned += 1
+        }
+    }
+
     // MARK: - Revision passages
 
-    /// Default passage size (printed lines, roughly half a page) — revision is
-    /// recited in passages, not ayah by ayah.
-    static let revisionPassageLines = 8.0
+    /// The "passage size" that means **ayah by ayah**: revision steps through the
+    /// ayahs one at a time, in their order in the surah, each prompted by the end of
+    /// the ayah before it. This is the default.
+    static let ayahByAyahLines = 1
+
+    /// Default revision size: ayah by ayah.
+    static let revisionPassageLines = Double(ayahByAyahLines)
 
     /// `UserDefaults` key of the user's chosen passage size, in lines.
     static let passageLinesKey = "revisionPassageLines"
 
-    /// The passage sizes offered in Settings (lines).
+    /// The revision sizes offered in Settings (lines; 1 = ayah by ayah).
     static let passageLineOptions: [(lines: Int, label: String)] = [
-        (4, "Quarter page"), (8, "Half page"), (15, "Full page")
+        (ayahByAyahLines, "Ayah by ayah"), (4, "Quarter page"), (8, "Half page"), (15, "Full page")
     ]
 
     /// The chosen passage size, falling back to the default when unset.
@@ -241,6 +264,8 @@ enum HifzProgram {
         maxLines: Double = revisionPassageLines,
         lineCost: (Int, Int) -> Double = { MushafLayout.lineCost(surah: $0, ayah: $1) }
     ) -> [[HifzAyah]] {
+        // Ayah by ayah: every ayah is its own step, in the order given.
+        if maxLines <= Double(ayahByAyahLines) { return ayahs.map { [$0] } }
         // 1. Contiguous runs.
         var runs: [[HifzAyah]] = []
         for a in ayahs {

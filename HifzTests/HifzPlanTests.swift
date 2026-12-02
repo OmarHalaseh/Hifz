@@ -28,17 +28,33 @@ final class HifzPlanTests: XCTestCase {
         XCTAssertTrue(blocks[0].isWholeSurah)
     }
 
-    /// A long surah is split per page, and a sliver at the end folds into its neighbour.
-    func testLongSurahSplitsByPageAndFoldsSlivers() {
-        // 3 full pages of 15 lines (5 ayahs × 3 lines), then a 2-line sliver page.
+    /// A surah of up to five pages is never split: Manzil revises it whole, from
+    /// its first ayah, rather than starting in the middle.
+    func testSurahUpToFivePagesIsRevisedWhole() {
+        // 4 full pages of 15 lines (5 ayahs × 3 lines) plus a 2-line tail: 62 lines.
         var ayahs: [HifzPageScheduler.AyahSnapshot] = []
-        for i in 1...15 { ayahs.append(snap(2, i, page: 2 + (i - 1) / 5)) }
-        ayahs.append(snap(2, 16, page: 5))
+        for i in 1...20 { ayahs.append(snap(36, i, page: 440 + (i - 1) / 5)) }
+        ayahs.append(snap(36, 21, page: 444))
         let blocks = HifzPageScheduler.revisionBlocks(
-            from: ayahs, lineCost: { _, a in a == 16 ? 2 : 3 }, now: now)
-        XCTAssertEqual(blocks.map(\.partCount), [3, 3, 3])
-        XCTAssertEqual(blocks.last?.lastAyah, 16)
-        XCTAssertEqual(blocks.map(\.lines), [15, 15, 17])
+            from: ayahs, lineCost: { _, a in a == 21 ? 2 : 3 }, now: now)
+        XCTAssertEqual(blocks.count, 1)
+        XCTAssertTrue(blocks[0].isWholeSurah)
+        XCTAssertEqual(blocks[0].firstAyah, 1)
+        XCTAssertEqual(blocks[0].lastAyah, 21)
+    }
+
+    /// A surah longer than five pages is split per page, and a sliver at the end
+    /// folds into its neighbour.
+    func testLongSurahSplitsByPageAndFoldsSlivers() {
+        // 6 full pages of 15 lines (5 ayahs × 3 lines), then a 2-line sliver page.
+        var ayahs: [HifzPageScheduler.AyahSnapshot] = []
+        for i in 1...30 { ayahs.append(snap(2, i, page: 2 + (i - 1) / 5)) }
+        ayahs.append(snap(2, 31, page: 8))
+        let blocks = HifzPageScheduler.revisionBlocks(
+            from: ayahs, lineCost: { _, a in a == 31 ? 2 : 3 }, now: now)
+        XCTAssertEqual(blocks.map(\.partCount), [6, 6, 6, 6, 6, 6])
+        XCTAssertEqual(blocks.last?.lastAyah, 31)
+        XCTAssertEqual(blocks.map(\.lines), [15, 15, 15, 15, 15, 17])
     }
 
     /// Ayahs still inside the Sabqi week don't enter Manzil.

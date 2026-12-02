@@ -9,12 +9,17 @@ import SwiftData
 /// from the start and confirmed memorized. The position is remembered, so a
 /// lesson left half-way resumes at the same step.
 ///
-/// **Sabqi / Manzil / weak-links (revision)** present the assigned ayahs as
-/// **passages** — a connected part of a surah, about half a page — with the text
-/// hidden by default, so you recite the stretch from memory before revealing to
-/// check. A mistake is then pinned to the ayah(s) it happened in, so the rest of
-/// the passage still counts as recited correctly, and the passage comes back
-/// once more at the end of the session for a second pass.
+/// Stopping early keeps only the ayahs really learned (each connected to the ones
+/// before it); the rest start the next lesson.
+///
+/// **Manzil** is always revised **ayah by ayah**; **Sabqi / weak links** are too by
+/// default. Ayah by ayah runs in the order of the surah: the end of the previous
+/// ayah is shown as a cue and the ayah itself is hidden, so you continue from
+/// memory, then reveal to check. A mistake brings the same ayah straight back for
+/// one more recital, so the order is never broken. In Settings, Sabqi and weak
+/// links can instead use **passages** (a quarter
+/// to a full page): a mistake is then pinned to the ayah(s) it happened in, and
+/// the passage comes back once more at the end of the session.
 struct HifzSessionView: View {
     enum Kind { case sabaq, sabqi, manzil, weakLinks }
 
@@ -27,11 +32,13 @@ struct HifzSessionView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var audio = QariAudio.shared
 
-    /// Revision only: `ayahs` grouped into connected passages of a surah, followed
-    /// by any passages queued for a second pass after a mistake.
+    /// Revision only: the steps — single ayahs, or connected passages of a surah —
+    /// including any repeats queued after a mistake.
     @State private var passages: [[HifzAyah]]
-    /// Passages before this index are the first round; the rest are second passes.
-    private let firstRoundCount: Int
+    /// Parallel to `passages`: whether that step is a repeat after a mistake.
+    @State private var isRetry: [Bool]
+    /// Revision goes one ayah at a time (the default) rather than in passages.
+    private let ayahByAyah: Bool
     /// Sabaq only: the drill, built once.
     private let drillSteps: [DrillStep]
 
@@ -42,6 +49,7 @@ struct HifzSessionView: View {
     @State private var stepIndex = 0   // sabaq: current drill step
     @State private var reps = 0
     @State private var hidden: Bool     // "recite from memory" — blur the text
+    @State private var confirmingEarlyFinish = false
 
     /// Recommended number of times to repeat each new ayah while drilling Sabaq.
     private let repTarget = 7...10
@@ -60,10 +68,15 @@ struct HifzSessionView: View {
         self.ayahs = ayahs
         self.state = state
         self.onFinish = onFinish
-        let grouped = kind == .sabaq
-            ? [] : HifzProgram.passages(ayahs, maxLines: HifzProgram.storedPassageLines())
+        // Manzil always goes one ayah at a time; Sabqi and weak links follow the
+        // revision step chosen in Settings.
+        let stepLines = kind == .manzil
+            ? Double(HifzProgram.ayahByAyahLines)
+            : HifzProgram.storedPassageLines()
+        self.ayahByAyah = kind != .sabaq && stepLines <= Double(HifzProgram.ayahByAyahLines)
+        let grouped = kind == .sabaq ? [] : HifzProgram.passages(ayahs, maxLines: stepLines)
         _passages = State(initialValue: grouped)
-        self.firstRoundCount = grouped.count
+        _isRetry = State(initialValue: Array(repeating: false, count: grouped.count))
         let steps = kind == .sabaq
             ? HifzProgram.drillSteps(costs: ayahs.map {
                 max(0, MushafLayout.lineCost(surah: $0.surah, ayah: $0.ayah)) })
@@ -114,15 +127,17 @@ struct HifzSessionView: View {
         return currentPassage
     }
 
-    /// The current passage is back for a second pass after a mistake.
-    private var isSecondPass: Bool { index >= firstRoundCount }
+    /// The current step is back for another recital after a mistake.
+    private var isSecondPass: Bool { isRetry.indices.contains(index) && isRetry[index] }
 
-    /// Weak links only: the ayah *before* the passage, shown greyed as a run-up —
-    /// a weak ayah is usually lost at the join from the previous one.
-    private var leadIn: (surah: Int, ayah: Int)? {
-        guard kind == .weakLinks, let first = currentPassage.first, first.ayah > 1 else { return nil }
-        return (first.surah, first.ayah - 1)
-    }
+    /// Steps of the first round (repeats excluded) and the current one's position.
+    private var firstRoundCount: Int { isRetry.filter { !$0 }.count }
+    private var firstRoundPosition: Int { isRetry.prefix(index + 1).filter { !$0 }.count }
+
+    /// Ayah-by-ayah revision and weak links show the ayah *before* the step as a
+    /// cue that stays visible while the text is hidden: you continue from it, and
+    /// the join from the previous ayah — where ḥifẓ usually breaks — is exercised.
+    private var showsCue: Bool { kind == .weakLinks || ayahByAyah }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -131,6 +146,7 @@ struct HifzSessionView: View {
                 VStack(spacing: 20) {
                     if let first = displayed.first {
                         headerLabel(displayed, page: first.page)
+                        if kind != .sabaq, showsCue { cueView(before: first) }
                         ayahCard(displayed)
                         audioAndReveal(displayed)
                     }
@@ -165,9 +181,10 @@ struct HifzSessionView: View {
         } else {
             value = Double(index)
             total = Double(max(1, passages.count))
+            let unit = ayahByAyah ? "Ayah" : "Passage"
             label = isSecondPass
-                ? "Second pass · \(index - firstRoundCount + 1) of \(passages.count - firstRoundCount)"
-                : "Passage \(min(index + 1, firstRoundCount)) of \(firstRoundCount)"
+                ? "Once more · \(unit.lowercased()) \(firstRoundPosition) of \(firstRoundCount)"
+                : "\(unit) \(firstRoundPosition) of \(firstRoundCount)"
         }
         return VStack(spacing: 4) {
             ProgressView(value: value, total: total)
@@ -213,17 +230,36 @@ struct HifzSessionView: View {
             }
     }
 
+    /// The cue before a revision step: the closing words of the previous ayah, or
+    /// the surah's name when the step starts the surah. Never blurred.
+    private func cueView(before first: HifzAyah) -> some View {
+        let cueWords = 6
+        let content: Text
+        if first.ayah > 1, let prev = QuranText.ayah(surah: first.surah, ayah: first.ayah - 1)?.ar {
+            let words = prev.split(separator: " ")
+            let tail = words.suffix(cueWords).joined(separator: " ")
+            content = Text((words.count > cueWords ? "… " : "") + tail + " \(ayahEndMarker(first.ayah - 1))")
+                .font(.quran(size: 22))
+        } else {
+            let name = QuranData.surah(first.surah)?.transliteration ?? "Surah \(first.surah)"
+            content = Text("Beginning of \(name)").font(.subheadline.weight(.medium))
+        }
+        return VStack(spacing: 4) {
+            Text("Continue from").font(.caption2).foregroundStyle(.tertiary)
+            content
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .environment(\.layoutDirection, .rightToLeft)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     /// Tajweed-coloured Arabic for one or more ayahs (falls back to plain text).
     /// In a recap (multiple ayahs) each ayah ends with its number in an
     /// end-of-ayah marker so the connections are visible.
     private func arabic(for group: [HifzAyah]) -> Text {
-        let showMarkers = group.count > 1 || leadIn != nil
-        var start = Text("")
-        if kind != .sabaq, let lead = leadIn,
-           let text = QuranText.ayah(surah: lead.surah, ayah: lead.ayah)?.ar {
-            start = Text("\(text) \(ayahEndMarker(lead.ayah)) ").foregroundColor(.secondary)
-        }
-        return group.reduce(start) { acc, a in
+        let showMarkers = group.count > 1
+        return group.reduce(Text("")) { acc, a in
             let piece: Text
             if let runs = TajweedText.runs(surah: a.surah, ayah: a.ayah) {
                 piece = runs.reduce(Text("")) { $0 + Text($1.text).foregroundColor($1.rule?.color ?? .primary) }
@@ -302,8 +338,32 @@ struct HifzSessionView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!stepDrilled)
+                if learnedCount > 0 {
+                    Button { confirmingEarlyFinish = true } label: {
+                        Text("Stop here — keep \(learnedCount) learned \(learnedCount == 1 ? "ayah" : "ayahs")")
+                            .font(.footnote)
+                    }
+                    .confirmationDialog(
+                        "Keep only what you learned?",
+                        isPresented: $confirmingEarlyFinish, titleVisibility: .visible
+                    ) {
+                        Button("Keep \(learnedCount) and stop") { finishSabaqEarly() }
+                        Button("Keep drilling", role: .cancel) {}
+                    } message: {
+                        Text("The \(learnedCount) \(learnedCount == 1 ? "ayah" : "ayahs") you learned and connected are added to your ḥifẓ. The other \(ayahs.count - learnedCount) start your next lesson.")
+                    }
+                }
             }
         }
+    }
+
+    /// Lesson ayahs really learned so far — each repeated and connected to the
+    /// ones before it. Offered for an early stop only while some of the lesson is
+    /// still unlearned; the full lesson ends with the whole-lesson recital.
+    private var learnedCount: Int {
+        let n = HifzProgram.learnedAyahCount(steps: drillSteps.map(\.range),
+                                             completed: stepIndex + (stepDrilled ? 1 : 0))
+        return n < ayahs.count ? n : 0
     }
 
     /// Guidance tailored to the current drill step.
@@ -341,10 +401,15 @@ struct HifzSessionView: View {
 
     private var revisionHint: String {
         if isSecondPass {
-            return "Second pass — this passage had a mistake. Recite it once more from memory."
+            return ayahByAyah
+                ? "Once more — read the ayah carefully, then hide it and recite it from memory."
+                : "Second pass — this passage had a mistake. Recite it once more from memory."
         }
-        if leadIn != nil {
-            return "Start from the grey ayah and recite on through the passage from memory, then reveal to check."
+        if ayahByAyah {
+            return "Continue from the cue: recite this ayah from memory, then reveal to check."
+        }
+        if showsCue {
+            return "Continue from the cue and recite on through the passage from memory, then reveal to check."
         }
         return currentPassage.count > 1
             ? "Recite the whole passage from memory, then reveal to check."
@@ -403,6 +468,19 @@ struct HifzSessionView: View {
         SabaqDrillProgress.save(step: stepIndex, reps: 0, for: ayahs)
     }
 
+    /// Stop part-way: only the learned prefix joins the ḥifẓ.
+    private func finishSabaqEarly() {
+        let n = learnedCount
+        guard n > 0 else { return }
+        HifzProgramManager.finishSabaqEarly(learned: Array(ayahs.prefix(n)),
+                                            rest: Array(ayahs.dropFirst(n)),
+                                            state: state, in: context)
+        try? context.save()
+        audio.stop()
+        onFinish()
+        dismiss()
+    }
+
     /// The whole lesson is connected — confirm every ayah memorized.
     private func finishSabaq() {
         for a in ayahs { HifzProgramManager.confirmFlawless(a, state: state, in: context) }
@@ -441,8 +519,17 @@ struct HifzSessionView: View {
             }
         }
         try? context.save()
-        // A passage with a mistake returns once at the end for a second pass.
-        if !mistakes.isEmpty, !isSecondPass { passages.append(currentPassage) }
+        if !mistakes.isEmpty, !isSecondPass {
+            if ayahByAyah {
+                // The same ayah straight away, so the order of the surah holds.
+                passages.insert(currentPassage, at: index + 1)
+                isRetry.insert(true, at: index + 1)
+            } else {
+                // A passage with a mistake returns once at the end for a second pass.
+                passages.append(currentPassage)
+                isRetry.append(true)
+            }
+        }
         next()
     }
 
@@ -455,6 +542,8 @@ struct HifzSessionView: View {
         mistaken = []
         if index + 1 < passages.count {
             withAnimation { index += 1 }
+            // An ayah repeated after a mistake opens revealed, to be read first.
+            if ayahByAyah, isSecondPass { hidden = false }
         } else {
             onFinish()
             try? context.save()

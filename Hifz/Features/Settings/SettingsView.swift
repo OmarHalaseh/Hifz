@@ -152,10 +152,11 @@ private struct SettingsForm: View {
 
                 Picker(selection: $passageLines) {
                     ForEach(HifzProgram.passageLineOptions, id: \.lines) { option in
-                        Text("\(option.label) · \(option.lines) lines").tag(option.lines)
+                        Text(option.lines == HifzProgram.ayahByAyahLines
+                             ? option.label : "\(option.label) · \(option.lines) lines").tag(option.lines)
                     }
                 } label: {
-                    Text("Revision passage size")
+                    Text("Revision step")
                 }
 
                 Toggle(isOn: $sabaqFromEnd) {
@@ -164,7 +165,7 @@ private struct SettingsForm: View {
             } header: {
                 Text("Memorization")
             } footer: {
-                Text("How much new material a daily Sabaq covers — a row, quarter-page, half-page, or full page. It flexes a little with your recent accuracy.\n\nRevision passage size is how much of a surah you recite in one go during Sabqi and Manzil before checking it.\n\nStart from the end memorizes the short surahs of Juzʼ ʻAmma first and works back toward Al-Baqara; turn it off to go in mushaf order from Al-Fātiḥa.")
+                Text("How much new material a daily Sabaq covers — a row, quarter-page, half-page, or full page. It flexes a little with your recent accuracy.\n\nRevision step is how much you recite from memory in Sabqi before checking it: ayah by ayah in the order of the surah (each one prompted by the end of the ayah before it), or a longer passage. Manzil always goes ayah by ayah, and a surah of up to five pages is always revised whole from its first ayah.\n\nStart from the end memorizes the short surahs of Juzʼ ʻAmma first and works back toward Al-Baqara; turn it off to go in mushaf order from Al-Fātiḥa.")
             }
 
             Section {

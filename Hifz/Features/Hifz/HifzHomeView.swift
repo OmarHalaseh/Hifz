@@ -67,6 +67,9 @@ struct HifzHomeView: View {
            !Set(state.sabaqKeys).isSubset(of: Set(state.sabaqConfirmedKeys)) {
             return state.sabaqKeys.count
         }
+        // An unfinished lesson from an earlier day is what the next tap continues.
+        let carried = HifzProgramManager.carriedOverSabaq(state: state, existing: ayahs)
+        if !carried.isEmpty { return carried.count }
         return previewCount
     }
 
@@ -203,7 +206,9 @@ struct HifzHomeView: View {
                 }
             } else if sabaqUnlocked {
                 PhaseCard(phase: .sabaq, count: sabaqPortionCount,
-                          note: "Learn a new portion. Confirm only on a flawless recall.") {
+                          note: HifzProgramManager.carriedOverSabaq(state: state, existing: ayahs).isEmpty
+                            ? "Learn a new portion. Confirm only on a flawless recall."
+                            : "Continue your unfinished lesson — it picks up where you stopped.") {
                     startSabaq()
                 }
             } else {

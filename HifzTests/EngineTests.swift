@@ -241,6 +241,82 @@ final class EngineTests: XCTestCase {
         XCTAssertTrue(done(), "today's lesson stays done while the extra portion is open")
     }
 
+    /// Regression: a lesson left unfinished used to be skipped the next day — its
+    /// rows stayed "in progress" forever and the new lesson started after them.
+    /// Now the unfinished lesson is carried over as the next day's lesson.
+    func testUnfinishedSabaqIsCarriedOverToTheNextDay() throws {
+        let context = try sabaqContext()
+        let state = HifzProgramState()
+        context.insert(state)
+        let first = assignSabaq(state, context, now: now)
+        XCTAssertGreaterThan(first.count, 1)
+        // Learn only the first ayah, then the day ends.
+        HifzProgramManager.confirmFlawless(first[0], state: state, in: context, now: now)
+
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now)!
+        let next = assignSabaq(state, context, now: tomorrow)
+        XCTAssertEqual(next.map(\.key), first.dropFirst().map(\.key))
+        XCTAssertEqual(HifzProgramManager.carriedOverSabaq(state: state, existing: [], now: tomorrow, calendar: cal).count, 0)
+    }
+
+    /// Lesson rows that were never confirmed and belong to no lesson are dropped,
+    /// so their ayahs are offered again instead of counting as in progress.
+    func testOrphanedUnlearnedSabaqRowsAreOfferedAgain() throws {
+        let context = try sabaqContext()
+        let state = HifzProgramState()
+        context.insert(state)
+        // An-Nās has a stale in-progress row from an old lesson no longer assigned.
+        context.insert(HifzAyah(surah: 114, ayah: 1, page: 604, juz: 30))
+        let rows = assignSabaq(state, context, now: now)
+        XCTAssertEqual(rows.first?.key, "114:1")
+        let all = try context.fetch(FetchDescriptor<HifzAyah>())
+        XCTAssertEqual(all.filter { $0.key == "114:1" }.count, 1)
+    }
+
+    /// Stopping early keeps only what was learned: those ayahs are memorized, the
+    /// rest leave the ḥifẓ, the day counts as done, and the next portion starts
+    /// with the ayahs not reached.
+    func testFinishingSabaqEarlyKeepsOnlyTheLearnedAyahs() throws {
+        let context = try sabaqContext()
+        let state = HifzProgramState()
+        context.insert(state)
+        let lesson = assignSabaq(state, context, now: now)
+        XCTAssertGreaterThan(lesson.count, 2)
+        let restKeys = lesson.dropFirst(2).map(\.key)
+
+        HifzProgramManager.finishSabaqEarly(learned: Array(lesson.prefix(2)), rest: Array(lesson.dropFirst(2)),
+                                            state: state, in: context, now: now)
+        try context.save()
+
+        let all = try context.fetch(FetchDescriptor<HifzAyah>())
+        XCTAssertEqual(Set(all.filter(\.isMemorized).map(\.key)), Set(lesson.prefix(2).map(\.key)))
+        XCTAssertTrue(all.allSatisfy(\.isMemorized), "unlearned ayahs aren't kept as in-progress rows")
+        XCTAssertTrue(HifzProgramManager.sabaqDoneToday(state: state, ayahs: all, now: now, calendar: cal))
+
+        let extra = assignSabaq(state, context, now: now, extra: true)
+        XCTAssertEqual(extra.first?.key, restKeys.first)
+    }
+
+    private func sabaqContext() throws -> ModelContext {
+        let config = ModelConfiguration(isStoredInMemoryOnly: true)
+        let container = try ModelContainer(
+            for: Schema.current, migrationPlan: HifzMigrationPlan.self, configurations: config
+        )
+        return ModelContext(container)
+    }
+
+    /// Assigns today's Sabaq (from the end, a half-page lesson so it spans several ayahs).
+    private func assignSabaq(_ state: HifzProgramState, _ context: ModelContext,
+                             now: Date, extra: Bool = false) -> [HifzAyah] {
+        let settings = AppSettings()
+        settings.sabaqUnit = .half
+        return HifzProgramManager.ensureTodaysSabaq(
+            state: state, existing: (try? context.fetch(FetchDescriptor<HifzAyah>())) ?? [],
+            settings: settings, recentAccuracy: 0.7, fromEnd: true, extra: extra,
+            in: context, now: now, calendar: cal
+        )
+    }
+
     func testManzilRevisedTodayOnlyCountsLongTermAyahsReviewedToday() {
         let a = HifzAyah(surah: 1, ayah: 1, page: 1, juz: 1, phase: .manzil)
         XCTAssertFalse(HifzProgramManager.manzilRevisedToday([a], now: now, calendar: cal))
