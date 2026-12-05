@@ -12,12 +12,12 @@ import SwiftData
 /// Stopping early keeps only the ayahs really learned (each connected to the ones
 /// before it); the rest start the next lesson.
 ///
-/// **Manzil** is always revised **ayah by ayah**; **Sabqi / weak links** are too by
-/// default. Ayah by ayah runs in the order of the surah: the end of the previous
+/// **Manzil** and **Sabqi** are always revised **ayah by ayah**, each surah from its
+/// first ayah; **weak links** are too by default. Ayah by ayah runs in the order of the surah: the end of the previous
 /// ayah is shown as a cue and the ayah itself is hidden, so you continue from
 /// memory, then reveal to check. A mistake brings the same ayah straight back for
-/// one more recital, so the order is never broken. In Settings, Sabqi and weak
-/// links can instead use **passages** (a quarter
+/// one more recital, so the order is never broken. In Settings, weak links can
+/// instead use **passages** (a quarter
 /// to a full page): a mistake is then pinned to the ayah(s) it happened in, and
 /// the passage comes back once more at the end of the session.
 struct HifzSessionView: View {
@@ -68,9 +68,9 @@ struct HifzSessionView: View {
         self.ayahs = ayahs
         self.state = state
         self.onFinish = onFinish
-        // Manzil always goes one ayah at a time; Sabqi and weak links follow the
+        // Manzil and Sabqi always go one ayah at a time; weak links follow the
         // revision step chosen in Settings.
-        let stepLines = kind == .manzil
+        let stepLines = kind == .manzil || kind == .sabqi
             ? Double(HifzProgram.ayahByAyahLines)
             : HifzProgram.storedPassageLines()
         self.ayahByAyah = kind != .sabaq && stepLines <= Double(HifzProgram.ayahByAyahLines)

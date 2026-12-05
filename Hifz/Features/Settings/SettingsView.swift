@@ -165,7 +165,7 @@ private struct SettingsForm: View {
             } header: {
                 Text("Memorization")
             } footer: {
-                Text("How much new material a daily Sabaq covers — a row, quarter-page, half-page, or full page. It flexes a little with your recent accuracy.\n\nRevision step is how much you recite from memory in Sabqi before checking it: ayah by ayah in the order of the surah (each one prompted by the end of the ayah before it), or a longer passage. Manzil always goes ayah by ayah, and a surah of up to five pages is always revised whole from its first ayah.\n\nStart from the end memorizes the short surahs of Juzʼ ʻAmma first and works back toward Al-Baqara; turn it off to go in mushaf order from Al-Fātiḥa.")
+                Text("How much new material a daily Sabaq covers — a row, quarter-page, half-page, or full page. It flexes a little with your recent accuracy.\n\nRevision step is how much you recite from memory when drilling weak links before checking it: ayah by ayah in the order of the surah (each one prompted by the end of the ayah before it), or a longer passage. Sabqi and Manzil always go ayah by ayah. Sabqi always starts a surah at its first ayah and runs up to your newest ayahs; in Manzil a surah of up to five pages is always revised whole from its first ayah.\n\nStart from the end memorizes the short surahs of Juzʼ ʻAmma first and works back toward Al-Baqara; turn it off to go in mushaf order from Al-Fātiḥa.")
             }
 
             Section {

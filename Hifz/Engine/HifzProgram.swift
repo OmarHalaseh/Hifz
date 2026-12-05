@@ -325,6 +325,31 @@ enum HifzProgram {
             .sorted(by: mushafOrder(fromEnd: fromEnd))
     }
 
+    /// What a Sabqi session recites: every surah in `queue` is taken **from its first
+    /// ayah**, never started mid-surah. The memorized ayahs of that surah before the
+    /// due ones are put in front, so the recital runs from ayah 1 up to the last due
+    /// ayah. It doesn't continue past that point, so it need not reach the surah's end.
+    ///
+    /// `all` is every ḥifẓ row; only memorized ones are added. Order follows
+    /// `mushafOrder(fromEnd:)`, with ayahs always ascending inside a surah.
+    static func sabqiSession(
+        _ queue: [HifzAyah],
+        all: [HifzAyah],
+        fromEnd: Bool = false
+    ) -> [HifzAyah] {
+        guard !queue.isEmpty else { return [] }
+        var lastDue: [Int: Int] = [:]
+        for a in queue { lastDue[a.surah] = max(lastDue[a.surah] ?? 0, a.ayah) }
+        var seen = Set(queue.map(\.key))
+        var out = queue
+        for a in all where a.isMemorized && !seen.contains(a.key) {
+            guard let last = lastDue[a.surah], a.ayah < last else { continue }
+            seen.insert(a.key)
+            out.append(a)
+        }
+        return out.sorted(by: mushafOrder(fromEnd: fromEnd))
+    }
+
     /// Whether a scheduled item is due on `day`: never-scheduled (`nil`) counts as
     /// due; otherwise its due date must have arrived (start-of-day ≤ `day`).
     static func isDue(_ dueDate: Date?, on day: Date, calendar: Calendar = .current) -> Bool {

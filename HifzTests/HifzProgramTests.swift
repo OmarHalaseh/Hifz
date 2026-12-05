@@ -236,6 +236,46 @@ final class HifzProgramTests: XCTestCase {
         XCTAssertEqual(HifzProgram.sabqiQueue([a], now: tomorrow, calendar: cal).map(\.ayah), [1])
     }
 
+    // MARK: - Sabqi session (from the first ayah of the surah)
+
+    func testSabqiSessionStartsEachSurahAtItsFirstAyahAndStopsAtLastDue() {
+        let now = Date()
+        // An-Naba: 1–3 memorized long ago (Manzil-age), 4–5 this week and due,
+        // 6 memorized but after the due part, 7 never memorized.
+        let older = (1...3).map { ayah(surah: 78, ayah: $0, page: 582, daysAgo: 30, now: now) }
+        let due = (4...5).map { ayah(surah: 78, ayah: $0, page: 582, daysAgo: 2, now: now) }
+        let after = ayah(surah: 78, ayah: 6, page: 582, daysAgo: 30, now: now)
+        let notYet = ayah(surah: 78, ayah: 7, page: 582, daysAgo: nil, now: now)
+        // Another surah memorized long ago with nothing due: left out.
+        let other = ayah(surah: 112, ayah: 1, page: 604, daysAgo: 30, now: now)
+        let all = older + due + [after, notYet, other]
+
+        let queue = HifzProgram.sabqiQueue(all, now: now)
+        XCTAssertEqual(queue.map(\.ayah), [4, 5])
+        let session = HifzProgram.sabqiSession(queue, all: all)
+        XCTAssertEqual(session.map { [$0.surah, $0.ayah] }, [[78, 1], [78, 2], [78, 3], [78, 4], [78, 5]])
+    }
+
+    func testSabqiSessionFromEndKeepsSurahOrderAndAscendingAyahs() {
+        let now = Date()
+        let s2 = [ayah(surah: 2, ayah: 1, page: 2, daysAgo: 30, now: now),
+                  ayah(surah: 2, ayah: 2, page: 2, daysAgo: 1, now: now)]
+        let s114 = [ayah(surah: 114, ayah: 1, page: 604, daysAgo: 30, now: now),
+                    ayah(surah: 114, ayah: 2, page: 604, daysAgo: 30, now: now),
+                    ayah(surah: 114, ayah: 3, page: 604, daysAgo: 1, now: now)]
+        let all = s2 + s114
+        let session = HifzProgram.sabqiSession(
+            HifzProgram.sabqiQueue(all, now: now, fromEnd: true), all: all, fromEnd: true)
+        XCTAssertEqual(session.map { [$0.surah, $0.ayah] },
+                       [[114, 1], [114, 2], [114, 3], [2, 1], [2, 2]])
+    }
+
+    func testSabqiSessionIsEmptyWhenNothingIsDue() {
+        let now = Date()
+        let all = [ayah(surah: 78, ayah: 1, page: 582, daysAgo: 30, now: now)]
+        XCTAssertTrue(HifzProgram.sabqiSession([], all: all).isEmpty)
+    }
+
     // MARK: - Weak links
 
 

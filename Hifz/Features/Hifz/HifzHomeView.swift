@@ -33,7 +33,12 @@ struct HifzHomeView: View {
     // MARK: - Derived queues (pure engine)
 
     private var memorized: [HifzAyah] { ayahs.filter(\.isMemorized) }
-    private var sabqi: [HifzAyah] { HifzProgram.sabqiQueue(ayahs, fromEnd: sabaqFromEnd) }
+    /// Today's Sabqi recital: the due recent ayahs, each surah taken from its first
+    /// ayah (non-empty exactly when something recent is due).
+    private var sabqi: [HifzAyah] {
+        HifzProgram.sabqiSession(HifzProgram.sabqiQueue(ayahs, fromEnd: sabaqFromEnd),
+                                 all: ayahs, fromEnd: sabaqFromEnd)
+    }
     /// Long-term revision is now scheduled per page with a hard 30-day cap
     /// (`HifzPageScheduler`), budgeted in lines — not by a rotation cursor.
     private var manzil: [HifzAyah] { HifzPageScheduler.manzilDueAyahs(from: ayahs, fromEnd: sabaqFromEnd) }
@@ -182,7 +187,7 @@ struct HifzHomeView: View {
             Section {
                 PhaseCard(phase: .sabqi, count: sabqi.count, done: sabqiDoneToday,
                           note: sabqiDoneToday ? "Done today — a few ayahs still want another pass."
-                                               : "Recite before starting a new lesson.") {
+                                               : "Ayah by ayah, each surah from its first ayah. Recite before starting a new lesson.") {
                     active = ActiveSession(kind: .sabqi, ayahs: sabqi)
                 }
             }
